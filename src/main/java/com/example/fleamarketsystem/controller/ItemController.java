@@ -7,6 +7,7 @@ import java.util.Optional;
 
 import org.springframework.data.domain.Page;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
@@ -61,7 +62,9 @@ public class ItemController {
 
 		model.addAttribute("items", items);
 		model.addAttribute("categories", categories);
-		return "item_list";
+        model.addAttribute("keyword", keyword);
+        model.addAttribute("categoryId", categoryId);
+        return "item_list";
 	}
 
 	@GetMapping("/{id}")
@@ -86,6 +89,7 @@ public class ItemController {
 		return "item_detail";
 	}
 
+	@PreAuthorize("hasRole('USER')")
 	@GetMapping("/new")
 	public String showAddItemForm(Model model) {
 		model.addAttribute("item", new Item());
@@ -93,6 +97,7 @@ public class ItemController {
 		return "item_form";
 	}
 
+	@PreAuthorize("hasRole('USER')")
 	@PostMapping
 	public String addItem(
 			@AuthenticationPrincipal UserDetails userDetails,
@@ -118,26 +123,31 @@ public class ItemController {
 		try {
 			itemService.saveItem(item, imageFile);
 			redirectAttributes.addFlashAttribute("successMessage", "商品を出品しました！");
-		} catch (IOException e) {
-			redirectAttributes.addFlashAttribute("errorMessage", "画像のアップロードに失敗しました: " + e.getMessage());
+		} catch (IOException | IllegalArgumentException | IllegalStateException e) {
+			redirectAttributes.addFlashAttribute("errorMessage", "商品を保存できません。入力・画像形式・Cloudinary設定を確認してください。");
 			return "redirect:/items/new";
 		}
 
 		return "redirect:/items";
 	}
 
+	@PreAuthorize("hasRole('USER')")
 	@GetMapping("/{id}/edit")
-	public String showEditItemForm(@PathVariable("id") Long id, Model model) {
+	public String showEditItemForm(@PathVariable("id") Long id, @AuthenticationPrincipal UserDetails details, Model model) {
 		Optional<Item> item = itemService.getItemById(id);
 		if (item.isEmpty()) {
 			return "redirect:/items";
 		}
-		model.addAttribute("item", item.get());
-		model.addAttribute("categories", categoryService.getAllCategories());
+		User current = userService.getUserByEmail(details.getUsername()).orElseThrow();
+        if (!item.get().getSeller().getId().equals(current.getId()) || !"出品中".equals(item.get().getStatus()))
+            return "redirect:/my-page/selling";
+        model.addAttribute("item", item.get());
+        model.addAttribute("categories", categoryService.getAllCategories());
 		return "item_form";
 	}
 
-	@PostMapping("/{id}") // Using POST for simplicity, can be PUT with HiddenHttpMethodFilter
+	@PreAuthorize("hasRole('USER')")
+	@PostMapping("/{id}")
 	public String updateItem(
 			@PathVariable("id") Long id,
 			@AuthenticationPrincipal UserDetails userDetails,
@@ -171,14 +181,15 @@ public class ItemController {
 		try {
 			itemService.saveItem(existingItem, imageFile);
 			redirectAttributes.addFlashAttribute("successMessage", "商品を更新しました！");
-		} catch (IOException e) {
-			redirectAttributes.addFlashAttribute("errorMessage", "画像のアップロードに失敗しました: " + e.getMessage());
-			return "redirect:/items/{id}/edit";
+		} catch (IOException | IllegalArgumentException | IllegalStateException e) {
+			redirectAttributes.addFlashAttribute("errorMessage", "商品を保存できません。入力・画像形式・Cloudinary設定を確認してください。");
+			return "redirect:/items/" + id + "/edit";
 		}
 
-		return "redirect:/items/{id}";
+		return "redirect:/items/" + id;
 	}
 
+	@PreAuthorize("hasRole('USER')")
 	@PostMapping("/{id}/delete")
 	public String deleteItem(@PathVariable("id") Long id, @AuthenticationPrincipal UserDetails userDetails,
 			RedirectAttributes redirectAttributes) {
@@ -199,6 +210,7 @@ public class ItemController {
 		return "redirect:/items";
 	}
 
+	@PreAuthorize("hasRole('USER')")
 	@PostMapping("/{id}/favorite")
 	public String addFavorite(@PathVariable("id") Long itemId, @AuthenticationPrincipal UserDetails userDetails,
 			RedirectAttributes redirectAttributes) {
@@ -213,6 +225,7 @@ public class ItemController {
 		return "redirect:/items/{id}";
 	}
 
+	@PreAuthorize("hasRole('USER')")
 	@PostMapping("/{id}/unfavorite")
 	public String removeFavorite(@PathVariable("id") Long itemId, @AuthenticationPrincipal UserDetails userDetails,
 			RedirectAttributes redirectAttributes) {

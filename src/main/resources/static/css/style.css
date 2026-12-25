@@ -417,3 +417,6 @@ tr:hover {
     padding: 10px 20px;
     font-size: 1em;
 }
+
+.image-placeholder {display:grid; place-items:center; min-height:100px; background:#eef1f5; color:#5d6879; border-radius:8px;}
+form {max-width:100%;}

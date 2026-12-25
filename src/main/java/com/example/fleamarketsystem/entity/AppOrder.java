@@ -13,12 +13,14 @@ import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
 
 import lombok.AllArgsConstructor;
-import lombok.Data;
+import lombok.Getter;
+import lombok.Setter;
 import lombok.NoArgsConstructor;
 
 @Entity
 @Table(name = "app_order")
-@Data
+@Getter
+@Setter
 @NoArgsConstructor
 @AllArgsConstructor
 public class AppOrder {
@@ -34,16 +36,31 @@ public class AppOrder {
 	@JoinColumn(name = "buyer_id", nullable = false)
 	private User buyer;
 
-	@Column(nullable = false)
+	@Column(nullable = false, precision = 10, scale = 0)
 	private BigDecimal price;
 
-	private String status = "購入済"; // default status
+	private String status = "決済待ち"; // default status
 
 	@Column(name = "created_at", nullable = false) // New field
 	private LocalDateTime createdAt = LocalDateTime.now();
 
 	@Column(name = "payment_intent_id", unique = true)
 	private String paymentIntentId;
+
+    @Column(name = "checkout_session_id", unique = true, length = 128)
+    private String checkoutSessionId;
+
+    @Column(name = "checkout_key", nullable = false, unique = true, length = 36)
+    private String checkoutKey;
+
+    @Column(name = "destination_account_id", nullable = false, length = 128)
+    private String destinationAccountId;
+
+    @Column(name = "application_fee", nullable = false)
+    private long applicationFee;
+
+    @Column(name = "paid_at")
+    private LocalDateTime paidAt;
 
 	public String getPaymentIntentId() {
 		return paymentIntentId;

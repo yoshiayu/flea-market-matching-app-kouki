@@ -1,112 +1,99 @@
 package com.example.fleamarketsystem.controller;
 
-import com.example.fleamarketsystem.entity.User;
-import com.example.fleamarketsystem.service.AppOrderService;
-import com.example.fleamarketsystem.service.ItemService;
-import com.example.fleamarketsystem.service.UserService;
+import com.example.fleamarketsystem.entity.*;
+import com.example.fleamarketsystem.service.*;
 import com.stripe.exception.StripeException;
-import com.stripe.model.PaymentIntent;
-import org.springframework.beans.factory.annotation.Value;
-import org.springframework.security.core.annotation.AuthenticationPrincipal;
-import org.springframework.security.core.userdetails.UserDetails;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.Authentication;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
-import org.springframework.web.bind.annotation.GetMapping;
-import org.springframework.web.bind.annotation.PathVariable;
-import org.springframework.web.bind.annotation.PostMapping;
-import org.springframework.web.bind.annotation.RequestMapping;
-import org.springframework.web.bind.annotation.RequestParam;
-import org.springframework.web.bind.annotation.ModelAttribute;
-import org.springframework.web.bind.annotation.RequestBody;
-import org.springframework.web.bind.annotation.RequestHeader;
+import org.springframework.web.bind.annotation.*;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 
 @Controller
 @RequestMapping("/orders")
+@PreAuthorize("hasRole('USER')")
 public class AppOrderController {
+    private static final Logger log = LoggerFactory.getLogger(AppOrderController.class);
+    private final AppOrderService orders;
+    private final UserService users;
 
-    private final AppOrderService appOrderService;
-    private final UserService userService;
-    private final ItemService itemService;
+    public AppOrderController(AppOrderService orders, UserService users) { this.orders = orders; this.users = users; }
+    private User current(Authentication auth) { return users.getUserByEmail(auth.getName()).orElseThrow(); }
 
-    @Value("${stripe.public.key}")
-    private String stripePublicKey;
-
-    public AppOrderController(AppOrderService appOrderService, UserService userService, ItemService itemService) {
-        this.appOrderService = appOrderService;
-        this.userService = userService;
-        this.itemService = itemService;
-    }
-
-    @PostMapping("/initiate-purchase") // New endpoint to initiate purchase and get client secret
-    public String initiatePurchase(
-            @AuthenticationPrincipal UserDetails userDetails,
-            @RequestParam("itemId") Long itemId,
-            RedirectAttributes redirectAttributes) {
-        User buyer = userService.getUserByEmail(userDetails.getUsername())
-                .orElseThrow(() -> new RuntimeException("Buyer not found"));
+    @PostMapping("/initiate-purchase")
+    public String initiate(@RequestParam("itemId") Long itemId, Authentication auth, RedirectAttributes flash) {
+        AppOrder order;
         try {
-            PaymentIntent paymentIntent = appOrderService.initiatePurchase(itemId, buyer);
-            redirectAttributes.addFlashAttribute("clientSecret", paymentIntent.getClientSecret());
-            redirectAttributes.addFlashAttribute("itemId", itemId);
-            return "redirect:/orders/confirm-payment";
-        } catch (IllegalStateException | IllegalArgumentException | StripeException e) {
-            redirectAttributes.addFlashAttribute("errorMessage", e.getMessage());
-            return "redirect:/items/" + itemId; // Redirect back to item detail with error
+            order = orders.initiatePurchase(itemId, current(auth));
+        } catch (StripeException e) {
+            log.warn("Stripe initialization failed: {}", e.getClass().getSimpleName());
+            flash.addFlashAttribute("errorMessage", "決済設定を確認してください。");
+            return "redirect:/items/" + itemId;
+        } catch (IllegalStateException | IllegalArgumentException e) {
+            flash.addFlashAttribute("errorMessage", e.getMessage());
+            return "redirect:/items/" + itemId;
         }
+        return resume(order.getId(), auth, flash);
     }
 
-    @GetMapping("/confirm-payment") // Page to confirm payment with Stripe Elements
-    public String confirmPayment(@ModelAttribute("clientSecret") String clientSecret, @ModelAttribute("itemId") Long itemId, Model model) {
-        if (clientSecret == null || itemId == null) {
-            return "redirect:/items"; // Redirect if no payment intent data
+    @PostMapping("/{id}/resume")
+    public String resume(@PathVariable Long id, Authentication auth, RedirectAttributes flash) {
+        try {
+            String url = orders.checkoutUrl(id, current(auth));
+            if (url != null) return "redirect:" + url;
+        } catch (StripeException e) {
+            log.warn("Checkout failed for order {}: {}", id, e.getClass().getSimpleName());
+            flash.addFlashAttribute("errorMessage", "決済画面に接続できません。再試行してください。");
+        } catch (IllegalStateException | IllegalArgumentException e) {
+            flash.addFlashAttribute("errorMessage", e.getMessage());
         }
-        model.addAttribute("clientSecret", clientSecret);
-        model.addAttribute("itemId", itemId);
-        model.addAttribute("stripePublicKey", stripePublicKey);
+        return "redirect:/orders/" + id + "/result";
+    }
+
+    // GETは注文の状態を表示するだけ。ブラウザの戻りを決済完了の根拠にしない。
+    @GetMapping("/{id}/result")
+    public String result(@PathVariable Long id, Authentication auth, Model model) {
+        model.addAttribute("order", orders.getBuyerOrder(id, current(auth)));
         return "payment_confirmation";
     }
 
-    @GetMapping("/complete-purchase") // Endpoint called by Stripe.js after payment is confirmed on client-side
-    public String completePurchase(
-            @RequestParam("paymentIntentId") String paymentIntentId,
-            RedirectAttributes redirectAttributes) {
+    @PostMapping("/{id}/sync")
+    public String sync(@PathVariable Long id, Authentication auth, RedirectAttributes flash) {
         try {
-            appOrderService.completePurchase(paymentIntentId);
-            redirectAttributes.addFlashAttribute("successMessage", "商品を購入しました！");
-            // Redirect to review page after successful purchase
-            // You might need to pass the order ID to the review page
-            // For now, let's assume the latest order is the one just completed
-            // In a real app, you'd get the order ID from the payment intent metadata or a more robust way
-            return appOrderService.getLatestCompletedOrderId()
-                    .map(orderId -> "redirect:/reviews/new/" + orderId)
-                    .orElseGet(() -> {
-                        redirectAttributes.addFlashAttribute("errorMessage", "購入は完了しましたが、評価ページへのリダイレクトに失敗しました。");
-                        return "redirect:/my-page/orders";
-                    });
-        } catch (StripeException | IllegalStateException e) {
-            redirectAttributes.addFlashAttribute("errorMessage", "決済処理中にエラーが発生しました: " + e.getMessage());
-            return "redirect:/items"; // Redirect to item list or a generic error page
+            orders.sync(id, current(auth));
+        } catch (StripeException | IllegalStateException | IllegalArgumentException e) {
+            flash.addFlashAttribute("errorMessage", "状態を更新できません。時間を置いて再試行してください。");
         }
+        return "redirect:/orders/" + id + "/result";
     }
-
-    // Stripe Webhook endpoint (conceptual - needs proper security and implementation)
-    @PostMapping("/stripe-webhook")
-    public void handleStripeWebhook(@RequestBody String payload, @RequestHeader("Stripe-Signature") String sigHeader) {
-        // In a real application, you would verify the webhook signature
-        // and process events like payment_intent.succeeded, payment_intent.payment_failed, etc.
-        System.out.println("Received Stripe Webhook: " + payload);
-        // Example: if (event.getType().equals("payment_intent.succeeded")) { ... }
-    }
-
-    @PostMapping("/{id}/ship")
-    public String shipOrder(@PathVariable("id") Long orderId, RedirectAttributes redirectAttributes) {
+    @PostMapping("/{id}/cancel")
+    public String cancel(@PathVariable Long id, Authentication auth, RedirectAttributes flash) {
         try {
-            appOrderService.markOrderAsShipped(orderId);
-            redirectAttributes.addFlashAttribute("successMessage", "商品を発送済みにしました。");
-        } catch (IllegalArgumentException e) {
-            redirectAttributes.addFlashAttribute("errorMessage", e.getMessage());
+            orders.cancel(id, current(auth));
+        } catch (StripeException | IllegalStateException | IllegalArgumentException e) {
+            flash.addFlashAttribute("errorMessage", "キャンセルを確認できません。決済状態を確認してください。");
+        }
+        return "redirect:/orders/" + id + "/result";
+    }
+    @PostMapping("/{id}/ship")
+    public String ship(@PathVariable Long id, Authentication auth, RedirectAttributes flash) {
+        try {
+            orders.markOrderAsShipped(id, current(auth));
+        } catch (IllegalArgumentException | IllegalStateException e) {
+            flash.addFlashAttribute("errorMessage", e.getMessage());
         }
         return "redirect:/my-page/sales";
+    }
+    @PostMapping("/{id}/receive")
+    public String receive(@PathVariable Long id, Authentication auth, RedirectAttributes flash) {
+        try {
+            orders.markOrderAsReceived(id, current(auth));
+        } catch (IllegalArgumentException | IllegalStateException e) {
+            flash.addFlashAttribute("errorMessage", e.getMessage());
+        }
+        return "redirect:/my-page/orders";
     }
 }

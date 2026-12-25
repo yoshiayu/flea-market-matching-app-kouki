@@ -31,8 +31,8 @@
                     <td th:text="${item.category != null ? item.category.name : '未分類'}"></td>
                     <td th:text="${item.status}"></td>
                     <td>
-                        <form th:action="@{/admin/items/{id}/delete(id=${item.id})}" method="post" style="display:inline;">
-                            <button type="submit" class="button danger" onclick="return confirm('本当にこの商品を削除しますか？');">削除</button>
+                        <form th:action="@{/admin/items/{id}/delete(id=${item.id})}" method="post" style="display:inline;" th:if="${item.status == '出品中'}">
+                            <button type="submit" class="button danger" onclick="return confirm('本当にこの商品を削除しますか？');">取り下げ</button>
                         </form>
                     </td>
                 </tr>

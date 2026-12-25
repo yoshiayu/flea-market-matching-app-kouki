@@ -26,7 +26,7 @@ public class UserService {
 	}
 
 	public Optional<User> getUserByEmail(String email) {
-		return repo.findByEmail(email);
+		return repo.findByEmailIgnoreCase(email);
 	}
 
 	@Transactional

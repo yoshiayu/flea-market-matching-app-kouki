@@ -11,12 +11,14 @@ import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 
 import lombok.AllArgsConstructor;
-import lombok.Data;
+import lombok.Getter;
+import lombok.Setter;
 import lombok.NoArgsConstructor;
 
 @Entity
 @Table(name = "users")
-@Data
+@Getter
+@Setter
 @NoArgsConstructor
 @AllArgsConstructor
 public class User {
@@ -35,9 +37,15 @@ public class User {
 
 	@Column(nullable = false)
 	private String role; // "USER" or "ADMIN"
+    @Column(name = "stripe_account_id", unique = true, length = 128)
+    private String stripeAccountId;
 
-	@Column(name = "line_notify_token")
-	private String lineNotifyToken;
+    @Column(name = "stripe_connect_key", unique = true, length = 36)
+    private String stripeConnectKey;
+
+    @Column(name = "stripe_connect_started_at")
+    private LocalDateTime stripeConnectStartedAt;
+
 
 	@Column(nullable = false)
 	private boolean enabled = true;
@@ -45,12 +53,12 @@ public class User {
 	@Column(nullable = false)
 	private boolean banned = false;
 
-	@Column(name = "ban_reason")
+	@Column(name = "ban_reason", columnDefinition = "TEXT")
 	private String banReason;
 
 	@Column(name = "banned_at")
 	private LocalDateTime bannedAt;
 
 	@Column(name = "banned_by_admin_id")
-	private Integer bannedByAdminId;
+	private Long bannedByAdminId;
 }

@@ -1,0 +1,17 @@
+.DS_Store
+.gradle/
+build/
+target/
+.idea/
+*.iml
+.classpath
+.project
+.settings/
+.vscode/
+.env
+application-local.properties
+
+.env.*
+!.env.example
+uploads/
+*.log

@@ -1,0 +1,20 @@
+<!DOCTYPE html>
+<html lang="ja" xmlns:th="http://www.thymeleaf.org">
+<head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Stripe Connect連携 | フリマ</title><link rel="stylesheet" th:href="@{/css/style.css}"></head>
+<body><main class="container">
+<h1>Stripe Connect連携</h1>
+<p th:if="${errorMessage}" class="error-message" role="alert" th:text="${errorMessage}"></p>
+<p th:if="${successMessage}" class="success-message" th:text="${successMessage}"></p>
+
+<p>テスト環境専用です。本人確認・口座の入力画面はStripeが提供します。教材ではテスト用の情報のみを使用してください。</p>
+<p th:unless="${stripeEnabled}" class="error-message">StripeのテストキーとWebhook署名キーが未設定です。</p>
+<p th:if="${stripeEnabled and !connected}">未連携</p>
+<p th:if="${connected and !ready}">連携途中・利用条件未充足</p>
+<p th:if="${ready}" class="success-message">決済・送金・入金の利用条件を満たしています。</p>
+<form th:if="${stripeEnabled and !ready}" th:action="@{/my-page/connect/start}" method="post">
+    <button type="submit">Stripeの連携画面へ</button>
+</form>
+<p>連携画面から戻った後も、Stripe APIで利用可能状態を照合します。</p>
+<p><a th:href="@{/my-page/connect}">連携状況を再確認</a> | <a th:href="@{/my-page}">マイページ</a></p>
+</main></body></html>
