@@ -11,12 +11,14 @@ import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 
 import lombok.AllArgsConstructor;
-import lombok.Data;
+import lombok.Getter;
+import lombok.Setter;
 import lombok.NoArgsConstructor;
 
 @Entity
 @Table(name = "user_complaint")
-@Data
+@Getter
+@Setter
 @NoArgsConstructor
 @AllArgsConstructor
 public class UserComplaint {
@@ -30,7 +32,7 @@ public class UserComplaint {
 	@Column(name = "reporter_user_id", nullable = false)
 	private Long reporterUserId;
 
-	@Column(nullable = false)
+	@Column(nullable = false, columnDefinition = "TEXT")
 	private String reason;
 
 	@Column(name = "created_at", nullable = false)

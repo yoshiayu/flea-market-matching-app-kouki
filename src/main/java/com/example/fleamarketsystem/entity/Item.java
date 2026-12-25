@@ -2,7 +2,8 @@ package com.example.fleamarketsystem.entity;
 
 import jakarta.persistence.*;
 import lombok.AllArgsConstructor;
-import lombok.Data;
+import lombok.Getter;
+import lombok.Setter;
 import lombok.NoArgsConstructor;
 
 import java.math.BigDecimal;
@@ -10,7 +11,8 @@ import java.time.LocalDateTime; // Add this import
 
 @Entity
 @Table(name = "item")
-@Data
+@Getter
+@Setter
 @NoArgsConstructor
 @AllArgsConstructor
 public class Item {
@@ -28,7 +30,7 @@ public class Item {
     @Column(columnDefinition = "TEXT")
     private String description;
 
-    @Column(nullable = false)
+    @Column(nullable = false, precision = 10, scale = 0)
     private BigDecimal price;
 
     @ManyToOne
@@ -38,6 +40,7 @@ public class Item {
     private String status = "出品中"; // default status
 
     // For image URLs (Cloudinary)
+    @Column(name = "image_url", columnDefinition = "TEXT")
     private String imageUrl;
 
     @Column(name = "created_at", nullable = false) // New field

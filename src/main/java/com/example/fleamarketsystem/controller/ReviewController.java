@@ -32,9 +32,10 @@ public class ReviewController {
 	}
 
 	@GetMapping("/new/{orderId}")
-	public String showReviewForm(@PathVariable("orderId") Long orderId, Model model) {
-		AppOrder order = appOrderService.getOrderById(orderId)
-				.orElseThrow(() -> new IllegalArgumentException("Order not found."));
+	public String showReviewForm(@PathVariable("orderId") Long orderId, @AuthenticationPrincipal UserDetails details, Model model) {
+        User user = userService.getUserByEmail(details.getUsername()).orElseThrow();
+        AppOrder order = appOrderService.getBuyerOrder(orderId, user);
+        if (!"受取済".equals(order.getStatus())) throw new IllegalStateException("受取確認後のみ評価できます。");
 		model.addAttribute("order", order);
 		return "review_form";
 	}

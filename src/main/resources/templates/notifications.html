@@ -1,0 +1,15 @@
+<!DOCTYPE html>
+<html lang="ja" xmlns:th="http://www.thymeleaf.org">
+<head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>通知 | フリマ</title><link rel="stylesheet" th:href="@{/css/style.css}"></head>
+<body><main class="container">
+<h1>通知</h1>
+<p th:if="${#lists.isEmpty(notifications)}">通知はありません。</p>
+<ul>
+<li th:each="n : ${notifications}">
+    <span th:unless="${n.read}">未読：</span><span th:text="${n.message}"></span>
+    <form th:unless="${n.read}" th:action="@{/my-page/notifications/{id}/read(id=${n.id})}" method="post"><button>既読にする</button></form>
+</li>
+</ul>
+<a th:href="@{/my-page}">マイページ</a>
+</main></body></html>

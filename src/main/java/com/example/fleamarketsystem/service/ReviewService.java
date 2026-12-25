@@ -24,13 +24,15 @@ public class ReviewService {
 
     @Transactional
     public Review submitReview(Long orderId, User reviewer, int rating, String comment) {
-        AppOrder order = appOrderRepository.findById(orderId)
+        AppOrder order = appOrderRepository.findByIdForUpdate(orderId)
                 .orElseThrow(() -> new IllegalArgumentException("Order not found."));
 
         if (!order.getBuyer().getId().equals(reviewer.getId())) {
             throw new IllegalStateException("Only the buyer can review this order.");
         }
 
+        if (!"受取済".equals(order.getStatus())) throw new IllegalStateException("受取確認後のみ評価できます。");
+        if (rating < 1 || rating > 5 || (comment != null && comment.length() > 1000)) throw new IllegalArgumentException("評価は1〜5、コメントは1000文字以内です。");
         if (reviewRepository.findByOrderId(orderId).isPresent()) {
             throw new IllegalStateException("This order has already been reviewed.");
         }

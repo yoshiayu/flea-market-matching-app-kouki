@@ -1,45 +1,26 @@
 package com.example.fleamarketsystem.controller;
 
-import com.example.fleamarketsystem.entity.User;
-import com.example.fleamarketsystem.service.ChatService;
-import com.example.fleamarketsystem.service.ItemService;
-import com.example.fleamarketsystem.service.UserService;
-import org.springframework.security.core.annotation.AuthenticationPrincipal;
-import org.springframework.security.core.userdetails.UserDetails;
+import com.example.fleamarketsystem.service.*;
+import org.springframework.security.core.Authentication;
 import org.springframework.stereotype.Controller;
-import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 
 @Controller
 @RequestMapping("/chat")
 public class ChatController {
-
-    private final ChatService chatService;
-    private final ItemService itemService;
-    private final UserService userService;
-
-    public ChatController(ChatService chatService, ItemService itemService, UserService userService) {
-        this.chatService = chatService;
-        this.itemService = itemService;
-        this.userService = userService;
-    }
+    private final ChatService chats;
+    private final UserService users;
+    public ChatController(ChatService chats, UserService users) { this.chats = chats; this.users = users; }
 
     @GetMapping("/{itemId}")
-    public String showChatScreen(@PathVariable("itemId") Long itemId, Model model) {
-        model.addAttribute("item", itemService.getItemById(itemId)
-                .orElseThrow(() -> new RuntimeException("Item not found")));
-        model.addAttribute("chats", chatService.getChatMessagesByItem(itemId));
-        return "item_detail"; // Re-use item_detail for chat display
-    }
+    public String show(@PathVariable Long itemId) { return "redirect:/items/" + itemId; }
 
     @PostMapping("/{itemId}")
-    public String sendMessage(
-            @PathVariable("itemId") Long itemId,
-            @AuthenticationPrincipal UserDetails userDetails,
-            @RequestParam("message") String message) {
-        User sender = userService.getUserByEmail(userDetails.getUsername())
-                .orElseThrow(() -> new RuntimeException("Sender not found"));
-        chatService.sendMessage(itemId, sender, message);
-        return "redirect:/chat/{itemId}";
+    public String send(@PathVariable Long itemId, @RequestParam String message,
+                       Authentication auth, RedirectAttributes flash) {
+        try { chats.sendMessage(itemId, users.getUserByEmail(auth.getName()).orElseThrow(), message); }
+        catch (IllegalArgumentException | IllegalStateException e) { flash.addFlashAttribute("errorMessage", e.getMessage()); }
+        return "redirect:/items/" + itemId;
     }
 }

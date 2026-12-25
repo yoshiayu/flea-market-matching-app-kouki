@@ -1,32 +1,17 @@
 <!DOCTYPE html>
-<html lang="ja" xmlns:th="http://www.thymeleaf.org" xmlns:sec="http://www.thymeleaf.org/extras/spring-security">
-<head>
-    <meta charset="UTF-8">
-    <title>マイページ - フリマアプリ</title>
-    <link rel="stylesheet" th:href="@{/css/style.css}">
-</head>
-<body>
-    <div class="container">
-        <h1>マイページ</h1>
-        <p>ようこそ、<span th:text="${user.name}"></span>さん！</p>
-
-        <div class="main-nav">
-            <a th:href="@{/my-page/selling}" class="button">出品管理</a>
-            <a th:href="@{/my-page/orders}" class="button">購入履歴</a>
-            <a th:href="@{/my-page/sales}" class="button">販売履歴</a>
-            <a th:href="@{/my-page/favorites}" class="button">お気に入り</a>
-            <a th:href="@{/my-page/reviews}" class="button">自分の評価</a>
-            <a th:href="@{/items}" class="button secondary">商品一覧に戻る</a>
-            <form th:action="@{/logout}" method="post" style="display:inline;">
-                <button type="submit" class="button danger">ログアウト</button>
-            </form>
-        </div>
-
-        <h2>アカウント情報</h2>
-        <p><strong>名前:</strong> <span th:text="${user.name}"></span></p>
-        <p><strong>メールアドレス:</strong> <span th:text="${user.email}"></span></p>
-        <p><strong>役割:</strong> <span th:text="${user.role}"></span></p>
-
-    </div>
-</body>
-</html>
+<html lang="ja" xmlns:th="http://www.thymeleaf.org">
+<head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>マイページ | フリマ</title><link rel="stylesheet" th:href="@{/css/style.css}"></head>
+<body><main class="container">
+<h1>マイページ</h1><p th:text="${user.name}"></p>
+<div class="main-nav">
+<a class="button" th:href="@{/my-page/connect}">Stripe Connect連携</a>
+<a class="button" th:href="@{/my-page/notifications}">通知</a>
+<a class="button" th:href="@{/my-page/selling}">出品管理</a>
+<a class="button" th:href="@{/my-page/orders}">購入履歴</a>
+<a class="button" th:href="@{/my-page/sales}">販売履歴</a>
+<a class="button" th:href="@{/my-page/favorites}">お気に入り</a>
+<a class="button" th:href="@{/my-page/reviews}">評価履歴</a>
+<a th:href="@{/items}">商品一覧</a>
+</div><form th:action="@{/logout}" method="post"><button>ログアウト</button></form>
+</main></body></html>

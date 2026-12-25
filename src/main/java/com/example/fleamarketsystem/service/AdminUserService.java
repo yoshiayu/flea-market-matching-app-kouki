@@ -49,10 +49,12 @@ public class AdminUserService {
 	@Transactional
 	public void banUser(Long targetUserId, Long adminUserId, String reason, boolean alsoDisableLogin) {
 		User u = findUser(targetUserId);
-		u.setBanned(true);
+		if ("ADMIN".equals(u.getRole())) throw new IllegalArgumentException("管理者はこの画面から停止できません。");
+        if (reason == null || reason.isBlank() || reason.length() > 1000) throw new IllegalArgumentException("停止理由は1〜1000文字です。");
+        u.setBanned(true);
 		u.setBanReason(reason);
 		u.setBannedAt(LocalDateTime.now());
-		u.setBannedByAdminId(adminUserId == null ? null : adminUserId.intValue());
+		u.setBannedByAdminId(adminUserId);
 		if (alsoDisableLogin)
 			u.setEnabled(false);
 		userRepository.save(u);
@@ -61,7 +63,8 @@ public class AdminUserService {
 	@Transactional
 	public void unbanUser(Long targetUserId) {
 		User u = findUser(targetUserId);
-		u.setBanned(false);
+		if ("ADMIN".equals(u.getRole())) throw new IllegalArgumentException("管理者はこの画面から変更できません。");
+        u.setBanned(false);
 		u.setBanReason(null);
 		u.setBannedAt(null);
 		u.setBannedByAdminId(null);

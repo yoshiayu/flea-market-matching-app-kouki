@@ -1,71 +1,41 @@
 package com.example.fleamarketsystem.service;
 
-import com.example.fleamarketsystem.entity.Chat;
-import com.example.fleamarketsystem.entity.Item;
-import com.example.fleamarketsystem.entity.User;
-import com.example.fleamarketsystem.repository.ChatRepository;
-import com.example.fleamarketsystem.repository.ItemRepository;
+import com.example.fleamarketsystem.entity.*;
+import com.example.fleamarketsystem.repository.*;
 import org.springframework.stereotype.Service;
-
-import java.time.LocalDateTime;
+import org.springframework.transaction.annotation.Transactional;
 import java.util.List;
 
 @Service
 public class ChatService {
-
-    private final ChatRepository chatRepository;
-    private final ItemRepository itemRepository;
-    private final LineNotifyService lineNotifyService;
-
-    public ChatService(ChatRepository chatRepository, ItemRepository itemRepository, LineNotifyService lineNotifyService) {
-        this.chatRepository = chatRepository;
-        this.itemRepository = itemRepository;
-        this.lineNotifyService = lineNotifyService;
+    private final ChatRepository chats;
+    private final ItemRepository items;
+    private final NotificationService notifications;
+    public ChatService(ChatRepository chats, ItemRepository items, NotificationService notifications) {
+        this.chats = chats; this.items = items; this.notifications = notifications;
     }
-
     public List<Chat> getChatMessagesByItem(Long itemId) {
-        Item item = itemRepository.findById(itemId)
-                .orElseThrow(() -> new IllegalArgumentException("Item not found"));
-        return chatRepository.findByItemOrderByCreatedAtAsc(item);
+        Item item = items.findById(itemId).orElseThrow();
+        return chats.findByItemOrderByCreatedAtAsc(item);
     }
-
+    // 商品ページの公開Q&A。取引当事者間の非公開チャットではない。
+    @Transactional
     public Chat sendMessage(Long itemId, User sender, String message) {
-        Item item = itemRepository.findById(itemId)
-                .orElseThrow(() -> new IllegalArgumentException("Item not found"));
-
+        Item item = items.findById(itemId).orElseThrow(() -> new IllegalArgumentException("商品がありません。"));
+        if (!"出品中".equals(item.getStatus())) throw new IllegalStateException("出品中のみ質問できます。");
+        if (message == null || message.isBlank() || message.length() > 1000) throw new IllegalArgumentException("質問は1〜1000文字です。");
         Chat chat = new Chat();
-        chat.setItem(item);
-        chat.setSender(sender);
-        chat.setMessage(message);
-        chat.setCreatedAt(LocalDateTime.now());
-
-        Chat savedChat = chatRepository.save(chat);
-
-        // Send LINE notification to the other party in the chat
-        User receiver = null;
-        if (item.getSeller().equals(sender)) {
-            // If sender is seller, receiver is buyer (if item is sold)
-            // This logic needs to be refined if chat is before purchase
-            // For now, assuming chat is always between seller and buyer of a purchased item
-            // Or, if chat is before purchase, the other party is always the seller
-            // For simplicity, let's assume the chat is always between the item's seller and the current sender's counterpart
-            // If sender is seller, receiver is the buyer of the item (if any order exists)
-            // If sender is buyer, receiver is the seller of the item
-            receiver = item.getSeller(); // Default to seller if sender is buyer
-            // If sender is seller, we need to find the buyer from an order associated with this item
-            // This requires more complex logic, for now, let's simplify: chat is always with the seller
-        } else { // Sender is buyer
-            receiver = item.getSeller();
+        chat.setItem(item); chat.setSender(sender); chat.setMessage(message.strip());
+        Chat saved = chats.save(chat);
+        if (!item.getSeller().getId().equals(sender.getId())) {
+            notifications.notifyUser(item.getSeller(), "商品への新しい質問があります。商品番号: " + itemId);
+        } else {
+            // 既存の質問者へ回答通知。受信者ごとに1件。
+            chats.findByItemOrderByCreatedAtAsc(item).stream().map(Chat::getSender)
+                    .filter(u -> !u.getId().equals(sender.getId()))
+                    .collect(java.util.stream.Collectors.toMap(User::getId, u -> u, (a,b) -> a))
+                    .values().forEach(u -> notifications.notifyUser(u, "出品者が回答しました。商品番号: " + itemId));
         }
-
-        if (receiver != null && receiver.getLineNotifyToken() != null) {
-            String notificationMessage = String.format("\n商品「%s」に関する新しいメッセージが届きました！\n送信者: %s\nメッセージ: %s",
-                    item.getName(),
-                    sender.getName(),
-                    message);
-            lineNotifyService.sendMessage(receiver.getLineNotifyToken(), notificationMessage);
-        }
-
-        return savedChat;
+        return saved;
     }
 }

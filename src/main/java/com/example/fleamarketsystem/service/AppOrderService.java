@@ -1,147 +1,106 @@
 package com.example.fleamarketsystem.service;
 
-import com.example.fleamarketsystem.entity.AppOrder;
-import com.example.fleamarketsystem.entity.Item;
-import com.example.fleamarketsystem.entity.User;
-import com.example.fleamarketsystem.repository.ItemRepository;
-import com.example.fleamarketsystem.repository.AppOrderRepository;
+import com.example.fleamarketsystem.entity.*;
+import com.example.fleamarketsystem.repository.*;
 import com.stripe.exception.StripeException;
-import com.stripe.model.PaymentIntent;
+import com.stripe.model.checkout.Session;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
-
 import java.math.BigDecimal;
-import java.time.LocalDate;
-import java.time.LocalDateTime;
-import java.util.List;
-import java.util.Map;
-import java.util.Optional;
-import java.util.stream.Collectors;
+import java.time.*;
+import java.util.*;
+import static com.example.fleamarketsystem.service.OrderTransactionService.*;
 
 @Service
 public class AppOrderService {
+    private final AppOrderRepository orders;
+    private final ItemRepository items;
+    private final StripeService stripe;
+    private final OrderTransactionService transactions;
 
-    private final AppOrderRepository appOrderRepository;
-    private final ItemRepository itemRepository;
-    private final ItemService itemService;
-    private final StripeService stripeService;
-    private final LineNotifyService lineNotifyService;
-
-    public AppOrderService(AppOrderRepository appOrderRepository, ItemRepository itemRepository, ItemService itemService, StripeService stripeService, LineNotifyService lineNotifyService) {
-        this.appOrderRepository = appOrderRepository;
-        this.itemRepository = itemRepository;
-        this.itemService = itemService;
-        this.stripeService = stripeService;
-        this.lineNotifyService = lineNotifyService;
+    public AppOrderService(AppOrderRepository orders, ItemRepository items, StripeService stripe, OrderTransactionService transactions) {
+        this.orders = orders; this.items = items; this.stripe = stripe; this.transactions = transactions;
     }
 
-    @Transactional
-    public PaymentIntent initiatePurchase(Long itemId, User buyer) throws StripeException {
-        Item item = itemRepository.findById(itemId)
-                .orElseThrow(() -> new IllegalArgumentException("Item not found"));
+    public AppOrder getBuyerOrder(Long id, User buyer) {
+        AppOrder order = orders.findById(id).orElseThrow(() -> new IllegalArgumentException("注文が見つかりません。"));
+        if (!order.getBuyer().getId().equals(buyer.getId())) throw new IllegalArgumentException("注文が見つかりません。");
+        return order;
+    }
 
-        if (!"出品中".equals(item.getStatus())) {
-            throw new IllegalStateException("Item is not available for purchase.");
+    public AppOrder initiatePurchase(Long itemId, User buyer) throws StripeException {
+        stripe.requireEnabled();
+        Item item = items.findById(itemId).orElseThrow(() -> new IllegalArgumentException("商品が見つかりません。"));
+        if (item.getSeller().getId().equals(buyer.getId())) throw new IllegalStateException("自分の商品は購入できません。");
+        String account = item.getSeller().getStripeAccountId();
+        if (account == null || !stripe.ready(stripe.retrieveAccount(account))) throw new IllegalStateException("出品者のStripe連携が完了していません。");
+        return transactions.reserve(itemId, buyer, account);
+    }
+
+    // 予約をコミットした後、安定した冪等キーでCheckoutを作成する。
+    private Session checkoutFor(AppOrder order) throws StripeException {
+        if (order.getCheckoutSessionId() != null) return stripe.retrieveCheckout(order.getCheckoutSessionId());
+        if (order.getCreatedAt().isBefore(LocalDateTime.now(ZoneOffset.UTC).minusHours(23))) {
+            // Stripe冪等キーの保持期間を超えて新しいセッションを作らない。手動照合対象。
+            throw new IllegalStateException("決済要求の照合が必要です。講師に相談してください。");
         }
-
-        // Create a PaymentIntent with Stripe
-        PaymentIntent paymentIntent = stripeService.createPaymentIntent(item.getPrice(), "jpy", "購入: " + item.getName());
-
-        // Save a pending order (or create it after successful payment confirmation)
-        // For simplicity, we'll create the order here and update its status later
-        AppOrder appOrder = new AppOrder();
-        appOrder.setItem(item);
-        appOrder.setBuyer(buyer);
-        appOrder.setPrice(item.getPrice());
-        appOrder.setStatus("決済待ち"); // New status for pending payment
-        appOrder.setCreatedAt(LocalDateTime.now()); // Set creation time
-        appOrderRepository.save(appOrder);
-
-        return paymentIntent;
+        return stripe.createCheckout(order);
     }
 
-    @Transactional
-    public AppOrder completePurchase(String paymentIntentId) throws StripeException {
-        PaymentIntent paymentIntent = stripeService.retrievePaymentIntent(paymentIntentId);
+    public String checkoutUrl(Long id, User buyer) throws StripeException {
+        AppOrder order = getBuyerOrder(id, buyer);
+        if (!PENDING.equals(order.getStatus())) return null;
+        Session session = checkoutFor(order);
+        AppOrder reconciled = reconcile(session);
+        if (PENDING.equals(reconciled.getStatus()) && "open".equals(session.getStatus())) return session.getUrl();
+        return null;
+    }
 
-        if ("succeeded".equals(paymentIntent.getStatus())) {
-            // Find the order associated with this payment intent (you might need to store paymentIntentId in AppOrder entity)
-            // For now, let's assume we find the latest pending order for simplicity
-            AppOrder appOrder = appOrderRepository.findAll().stream()
-                    .filter(o -> "決済待ち".equals(o.getStatus()))
-                    .findFirst()
-                    .orElseThrow(() -> new IllegalStateException("No pending order found for this payment."));
+    public void sync(Long id, User buyer) throws StripeException {
+        AppOrder order = getBuyerOrder(id, buyer);
+        if (order.getCheckoutSessionId() != null) reconcile(stripe.retrieveCheckout(order.getCheckoutSessionId()));
+    }
 
-            appOrder.setStatus("購入済");
-            itemService.markItemAsSold(appOrder.getItem().getId());
-            AppOrder savedOrder = appOrderRepository.save(appOrder);
+    public void cancel(Long id, User buyer) throws StripeException {
+        AppOrder order = getBuyerOrder(id, buyer);
+        if (!PENDING.equals(order.getStatus())) throw new IllegalStateException("決済待ちの注文だけキャンセル可能です。");
+        // ID未保存でも冪等作成で既存セッションを取得し、Stripe側の失効を確認してから在庫を戻す。
+        Session session = checkoutFor(order);
+        StripeService.verifySession(order, session);
+        if ("open".equals(session.getStatus())) session = stripe.expireCheckout(session);
+        reconcile(session);
+    }
 
-            // Send LINE notification to seller
-            if (savedOrder.getItem().getSeller().getLineNotifyToken() != null) {
-                String message = String.format("\n商品が購入されました！\n商品名: %s\n購入者: %s\n価格: ¥%s",
-                        savedOrder.getItem().getName(),
-                        savedOrder.getBuyer().getName(),
-                        savedOrder.getPrice());
-                lineNotifyService.sendMessage(savedOrder.getItem().getSeller().getLineNotifyToken(), message);
-            }
+    public AppOrder reconcile(Session session) throws StripeException {
+        String key = session.getMetadata() == null ? null : session.getMetadata().get("order_key");
+        if (key == null) throw new IllegalStateException("注文キーがありません。");
+        AppOrder order = orders.findByCheckoutKey(key).orElseThrow(() -> new IllegalStateException("対応する注文がありません。"));
+        StripeService.verifySession(order, session);
+        return transactions.reconcile(order.getId(), session, stripe.retrievePaidIntent(session));
+    }
 
-            return savedOrder;
-        } else {
-            throw new IllegalStateException("Payment not succeeded. Status: " + paymentIntent.getStatus());
+    public void processWebhook(String sessionId) throws StripeException {
+        reconcile(stripe.retrieveCheckout(sessionId));
+    }
+
+    public List<AppOrder> getAllOrders() { return orders.findAll(); }
+    public List<AppOrder> getOrdersByBuyer(User buyer) { return orders.findByBuyerOrderByIdDesc(buyer); }
+    public List<AppOrder> getOrdersBySeller(User seller) { return orders.findByItem_SellerAndStatusInOrderByIdDesc(seller, List.of(PAID, SHIPPED, RECEIVED)); }
+    public Optional<AppOrder> getOrderById(Long id) { return orders.findById(id); }
+    public void markOrderAsShipped(Long id, User seller) { transactions.ship(id, seller); }
+    public void markOrderAsReceived(Long id, User buyer) { transactions.receive(id, buyer); }
+
+    // 日次集計は日本時間をUTCに変換してDBで集計する。
+    private LocalDateTime utcStart(LocalDate day) {
+        return day.atStartOfDay(ZoneId.of("Asia/Tokyo")).withZoneSameInstant(ZoneOffset.UTC).toLocalDateTime();
+    }
+    public BigDecimal getTotalSales(LocalDate start, LocalDate end) {
+        return orders.sumPaid(utcStart(start), utcStart(end.plusDays(1)));
+    }
+    public Map<String, Long> getOrderCountByStatus(LocalDate start, LocalDate end) {
+        Map<String, Long> result = new LinkedHashMap<>();
+        for (Object[] row : orders.countStatuses(utcStart(start), utcStart(end.plusDays(1)))) {
+            result.put((String) row[0], (Long) row[1]);
         }
-    }
-
-    public List<AppOrder> getAllOrders() {
-        return appOrderRepository.findAll();
-    }
-
-    public List<AppOrder> getOrdersByBuyer(User buyer) {
-        return appOrderRepository.findByBuyer(buyer);
-    }
-
-    public List<AppOrder> getOrdersBySeller(User seller) {
-        return appOrderRepository.findByItem_Seller(seller);
-    }
-
-    @Transactional
-    public void markOrderAsShipped(Long orderId) {
-        AppOrder appOrder = appOrderRepository.findById(orderId)
-                .orElseThrow(() -> new IllegalArgumentException("Order not found"));
-        appOrder.setStatus("発送済");
-        AppOrder savedOrder = appOrderRepository.save(appOrder);
-
-        // Send LINE notification to buyer
-        if (savedOrder.getBuyer().getLineNotifyToken() != null) {
-            String message = String.format("\n購入した商品が発送されました！\n商品名: %s\n出品者: %s",
-                    savedOrder.getItem().getName(),
-                    savedOrder.getItem().getSeller().getName());
-            lineNotifyService.sendMessage(savedOrder.getBuyer().getLineNotifyToken(), message);
-        }
-    }
-
-    public Optional<AppOrder> getOrderById(Long orderId) {
-        return appOrderRepository.findById(orderId);
-    }
-
-    // Method to get the latest completed order ID for redirection
-    public Optional<Long> getLatestCompletedOrderId() {
-        return appOrderRepository.findAll().stream()
-                .filter(o -> "購入済".equals(o.getStatus()))
-                .map(AppOrder::getId)
-                .max(Long::compare);
-    }
-
-    public BigDecimal getTotalSales(LocalDate startDate, LocalDate endDate) {
-        return appOrderRepository.findAll().stream()
-                .filter(order -> order.getStatus().equals("購入済") || order.getStatus().equals("発送済"))
-                .filter(order -> order.getCreatedAt().toLocalDate().isAfter(startDate.minusDays(1)) && order.getCreatedAt().toLocalDate().isBefore(endDate.plusDays(1))) // Use order.getCreatedAt()
-                .map(AppOrder::getPrice)
-                .reduce(BigDecimal.ZERO, BigDecimal::add);
-    }
-
-    public Map<String, Long> getOrderCountByStatus(LocalDate startDate, LocalDate endDate) {
-        return appOrderRepository.findAll().stream()
-                .filter(order -> order.getCreatedAt().toLocalDate().isAfter(startDate.minusDays(1)) && order.getCreatedAt().toLocalDate().isBefore(endDate.plusDays(1))) // Use order.getCreatedAt()
-                .collect(Collectors.groupingBy(AppOrder::getStatus, Collectors.counting()));
+        return result;
     }
 }

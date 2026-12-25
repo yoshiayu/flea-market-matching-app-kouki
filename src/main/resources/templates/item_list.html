@@ -10,7 +10,7 @@
     <div class="container">
         <h1>商品一覧</h1>
 
-        <div class="main-nav">
+        <div class="main-nav" sec:authorize="hasRole('USER')">
             <a th:href="@{/items/new}" class="button">商品を出品する</a>
             <a th:href="@{/my-page}" class="button">マイページ</a>
             <form th:action="@{/logout}" method="post" style="display:inline;">
@@ -21,13 +21,13 @@
         <form th:action="@{/items}" method="get" class="filter-form">
             <div>
                 <label for="keyword">キーワード:</label>
-                <input type="text" id="keyword" name="keyword" th:value="${param.keyword}">
+                <input type="text" id="keyword" name="keyword" th:value="${keyword}">
             </div>
             <div>
                 <label for="categoryId">カテゴリ:</label>
                 <select id="categoryId" name="categoryId">
                     <option value="">全て</option>
-                    <option th:each="category : ${categories}" th:value="${category.id}" th:text="${category.name}" th:selected="${param.categoryId == category.id}"></option>
+                    <option th:each="category : ${categories}" th:value="${category.id}" th:text="${category.name}" th:selected="${categoryId == category.id}"></option>
                 </select>
             </div>
             <button type="submit" class="button">検索</button>
@@ -36,7 +36,7 @@
         <div class="item-grid">
             <div class="item-card" th:each="item : ${items.content}">
                 <a th:href="@{/items/{id}(id=${item.id})}">
-                    <img th:src="${item.imageUrl != null ? item.imageUrl : '/images/placeholder.png'}" alt="商品画像">
+                    <img th:if="${item.imageUrl != null}" th:src="${item.imageUrl}" alt="商品画像"><div th:unless="${item.imageUrl != null}" class="image-placeholder">画像なし</div>
                     <h3 th:text="${item.name}"></h3>
                     <p class="price" th:text="'¥' + ${#numbers.formatDecimal(item.price, 0, 'COMMA', 0, 'POINT')}"></p>
                     <p class="status" th:text="${item.status}"></p>
@@ -48,12 +48,12 @@
         </div>
 
         <div class="pagination">
-            <a th:if="${items.hasPrevious()}" th:href="@{/items(page=${items.number - 1}, keyword=${param.keyword}, categoryId=${param.categoryId})}">前へ</a>
-            <span th:each="i : ${#numbers.sequence(0, items.totalPages - 1)}">
-                <a th:if="${i != items.number}" th:href="@{/items(page=${i}, keyword=${param.keyword}, categoryId=${param.categoryId})}" th:text="${i + 1}"></a>
+            <a th:if="${items.hasPrevious()}" th:href="@{/items(page=${items.number - 1}, keyword=${keyword}, categoryId=${categoryId})}">前へ</a>
+            <span th:if="${items.totalPages > 0}" th:each="i : ${#numbers.sequence(0, items.totalPages - 1)}">
+                <a th:if="${i != items.number}" th:href="@{/items(page=${i}, keyword=${keyword}, categoryId=${categoryId})}" th:text="${i + 1}"></a>
                 <span th:if="${i == items.number}" class="current-page" th:text="${i + 1}"></span>
             </span>
-            <a th:if="${items.hasNext()}" th:href="@{/items(page=${items.number + 1}, keyword=${param.keyword}, categoryId=${param.categoryId})}">次へ</a>
+            <a th:if="${items.hasNext()}" th:href="@{/items(page=${items.number + 1}, keyword=${keyword}, categoryId=${categoryId})}">次へ</a>
         </div>
     </div>
 </body>

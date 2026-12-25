@@ -13,7 +13,7 @@
         <div th:if="${successMessage}" class="success-message" th:text="${successMessage}"></div>
 
         <div class="item-detail">
-            <img th:src="${item.imageUrl != null ? item.imageUrl : '/images/placeholder.png'}" alt="商品画像" class="item-image">
+            <img th:if="${item.imageUrl != null}" th:src="${item.imageUrl}" alt="商品画像" class="item-image"><div th:unless="${item.imageUrl != null}" class="image-placeholder">画像なし</div>
             <p class="price">価格: <span th:text="'¥' + ${#numbers.formatDecimal(item.price, 0, 'COMMA', 0, 'POINT')}"></span></p>
             <p>説明: <span th:text="${item.description}"></span></p>
             <p>カテゴリ: <span th:text="${item.category != null ? item.category.name : '未分類'}"></span></p>
@@ -23,13 +23,13 @@
             <p>ステータス: <span th:text="${item.status}"></span></p>
 
             <div class="button-group">
-                <form th:action="@{/orders/initiate-purchase}" method="post" th:if="${item.status == '出品中' and item.seller.email != #authentication.name}" onsubmit="return confirm('本当にこの商品を購入しますか？');">
+                <form th:action="@{/orders/initiate-purchase}" method="post" sec:authorize="hasRole('USER')" th:if="${item.status == '出品中' and item.seller.email != #authentication.name}" onsubmit="return confirm('本当にこの商品を購入しますか？');">
                     <input type="hidden" name="itemId" th:value="${item.id}">
                     <button type="submit" class="button">購入する</button>
                 </form>
-                <a th:href="@{/chat/{itemId}(itemId=${item.id})}" class="button secondary">チャットで質問/交渉</a>
+                
 
-                <div sec:authorize="isAuthenticated()" th:if="${item.seller.email != #authentication.name}">
+                <div sec:authorize="hasRole('USER')" th:if="${item.seller.email != #authentication.name}">
                     <form th:if="${isFavorited}" th:action="@{/items/{id}/unfavorite(id=${item.id})}" method="post" style="display:inline;">
                         <button type="submit" class="button danger">お気に入り解除</button>
                     </form>
@@ -40,7 +40,7 @@
             </div>
         </div>
 
-        <h2>チャット</h2>
+        <h2>公開質問・回答</h2><p>他の利用者にも表示されます。住所・連絡先などは投稿しないでください。</p>
         <div class="chat-box">
             <div th:each="chat : ${chats}" class="chat-message" th:classappend="${chat.sender.email == #authentication.name ? 'my-message' : 'other-message'}">
                 <span class="sender-name" th:text="${chat.sender.name}"></span>
@@ -52,11 +52,15 @@
             </div>
         </div>
 
-        <form th:action="@{/chat/{itemId}(itemId=${item.id})}" method="post" class="chat-form">
-            <textarea name="message" placeholder="メッセージを入力してください" required></textarea>
+        <form th:action="@{/chat/{itemId}(itemId=${item.id})}" method="post" class="chat-form" sec:authorize="hasRole('USER')" th:if="${item.status == '出品中'}">
+            <textarea name="message" maxlength="1000" placeholder="メッセージを入力してください" required></textarea>
             <button type="submit">送信</button>
         </form>
 
+        <form sec:authorize="hasRole('USER')" th:if="${item.seller.email != #authentication.name}" th:action="@{/reports}" method="post">
+        <input type="hidden" name="itemId" th:value="${item.id}"><label>通報理由</label>
+        <textarea name="reason" maxlength="1000" required></textarea><button>出品者を通報</button>
+        </form>
         <div class="button-group">
             <a th:href="@{/items}" class="button secondary">商品一覧に戻る</a>
         </div>

@@ -32,6 +32,9 @@ public class AdminController {
 		this.appOrderService = appOrderService;
 	}
 
+	@GetMapping("/dashboard")
+    public String dashboard() { return "redirect:/dashboard"; }
+
 	@GetMapping("/items")
 	public String manageItems(Model model) {
 		model.addAttribute("items", itemService.getAllItems());
